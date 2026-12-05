@@ -42,6 +42,16 @@ async def chat(payload: ChatRequest, db: Session = Depends(get_db)):
         elif selection_match.group(1):
             selection_match_index = int(selection_match.group(1)) - 1
 
+    if state["recommendations"]:
+        normalized_message = payload.message.lower()
+        for recommendation in state["recommendations"]:
+            if recommendation.name.lower() in normalized_message:
+                selection_match_index = next(
+                    (index for index, item in enumerate(state["recommendations"]) if item.id == recommendation.id),
+                    None,
+                )
+                break
+
     if selection_match_index is not None and state["recommendations"]:
         if 0 <= selection_match_index < len(state["recommendations"]):
             selected = state["recommendations"][selection_match_index]

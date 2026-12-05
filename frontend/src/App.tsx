@@ -1,10 +1,11 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
 import { BrowserRouter, Route, Routes, useNavigate, useParams } from 'react-router-dom'
 import { Building2, CalendarDays, CheckCircle2, LoaderCircle, MapPin, Send, Users } from 'lucide-react'
 
 interface Resource { id: number; name: string; category: string; description: string }
 interface Room { id: number; name: string; description: string; location: string; capacity: number; price_per_hour: number; resources: Resource[] }
-interface SuggestedRoom extends Room { match_category: string; score: number; explanation: string; missing_preferred: string[] }
+interface SuggestedRoom extends Omit<Room, 'resources'> { resources: string[]; match_category: string; score: number; explanation: string; missing_preferred: string[] }
 interface ChatResponse {
   assistant_response: string
   structured_requirements: Record<string, unknown>
@@ -73,9 +74,25 @@ function Home() {
     }
   }
 
-  const selectRoom = (room: SuggestedRoom) => {
+  const selectRoom = async (room: SuggestedRoom) => {
     setSelectedRoom(room.id)
-    setInput(`I'll take ${room.name}`)
+    setInput('')
+    setMessages(prev => [...prev, { role: 'user', text: `I'll take ${room.name}` }])
+    setLoading(true)
+    try {
+      const response = await fetch(`${API}/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_id: sessionId, message: `I'll take ${room.name}` }),
+      })
+      const data: ChatResponse = await response.json()
+      setMessages(prev => [...prev, { role: 'assistant', text: data.assistant_response, rooms: data.suggested_rooms }])
+      if (data.booking_action_status === 'awaiting_contact_details') setContactOpen(true)
+    } catch {
+      setMessages(prev => [...prev, { role: 'assistant', text: 'The booking assistant is temporarily unavailable. Please try again.' }])
+    } finally {
+      setLoading(false)
+    }
   }
 
   return <main className="app-shell">

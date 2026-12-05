@@ -4,11 +4,11 @@ from app.schemas.chat import Requirements
 
 
 def merge_requirements(previous: Requirements, extracted: Requirements) -> Requirements:
-    data = previous.model_dump()
+    updates = {}
     for key, value in extracted.model_dump().items():
         if value not in (None, [], 0):
-            data[key] = value
-    return Requirements(**data)
+            updates[key] = value
+    return previous.model_copy(update=updates)
 
 
 def fallback_extract(message: str, now: datetime) -> Requirements:
@@ -20,11 +20,16 @@ def fallback_extract(message: str, now: datetime) -> Requirements:
         result.attendees = int(attendees.group(1))
 
     if "tomorrow" in text:
-        result.date = (now.date().replace() if False else now.date().fromordinal(now.date().toordinal() + 1))
+        result.date = now.date().fromordinal(now.date().toordinal() + 1)
 
     duration = re.search(r"(?:for\s+)?(\d+(?:\.\d+)?)\s*(hours?|hrs)", text)
     if duration:
         result.duration_minutes = int(float(duration.group(1)) * 60)
+    else:
+        written_hours = re.search(r"(?:for\s+)?(one|two|three|four|five|six|seven|eight)\s*(hours?|hrs)", text)
+        word_hours = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8}
+        if written_hours:
+            result.duration_minutes = word_hours[written_hours.group(1)] * 60
 
     clock = re.search(r"(?:at|from)?\s*(\d{1,2})(?:\s*[:.]\s*(\d{2}))?\s*(am|pm)", text)
     if clock:
