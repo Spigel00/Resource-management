@@ -189,7 +189,7 @@ Run live Ollama scenario evaluation:
 python evaluation/runner.py --live --api-base-url http://127.0.0.1:8000/api
 ```
 
-The agent uses LangChain/Ollama structured extraction and model-generated `search_rooms`, `check_room_availability`, `get_room_details`, and `find_alternatives` tools. Python matching applies hard constraints and deterministic weighted ranking.
+The agent uses LangChain/Ollama for structured extraction, clarification, model-generated tool calls, and explanation. Python remains responsible for hard constraints and room ranking: capacity, mandatory facilities, availability, operating hours, budget, location, value, and preferred resources must be evaluated deterministically. This prevents the LLM from reordering rooms or claiming unavailable inventory based on generated text. The agent communicates the ranked result but cannot use Ollama output to bypass the booking rules.
 
 Recent improvements:
 
@@ -211,4 +211,4 @@ The website supports conversational booking and independent catalogue booking. B
 - Demo payment does not integrate or collect real payment.
 - Conversation state is in memory and resets when the backend restarts.
 - No authentication or user accounts are included.
-- PostgreSQL locking and hold expiry require the PostgreSQL runtime for production-style concurrency validation.
+- SQLite is the default local database. PostgreSQL remains optional and may be configured by changing `DATABASE_URL`.
