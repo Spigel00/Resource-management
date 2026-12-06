@@ -4,12 +4,13 @@ from sqlalchemy.orm import Session
 from app.models import Room
 from app.schemas.chat import Requirements, SuggestedRoom
 from app.services.availability_service import is_room_available
+from app.services.resource_normalization import normalize_resource_list
 
 
 def search_rooms(db: Session, requirements: Requirements, start_at: datetime | None = None, end_at: datetime | None = None) -> List[SuggestedRoom]:
     rooms = db.query(Room).filter(Room.is_active == True).all()
-    mandatory = [r.lower() for r in requirements.required_resources]
-    preferred = [r.lower() for r in requirements.preferred_resources]
+    mandatory = [r.lower() for r in normalize_resource_list(requirements.required_resources)]
+    preferred = [r.lower() for r in normalize_resource_list(requirements.preferred_resources)]
     results = []
 
     for room in rooms:
@@ -33,8 +34,16 @@ def search_rooms(db: Session, requirements: Requirements, start_at: datetime | N
         location_ok = True
         if requirements.preferred_location:
             location_ok = requirements.preferred_location.lower() in room.location.lower()
-        if requirements.budget and float(room.price_per_hour) > requirements.budget:
-            location_ok = False
+        if requirements.budget:
+            total_cost = float(room.price_per_hour) * (
+                (end_at - start_at).total_seconds() / 3600
+                if start_at and end_at else (requirements.duration_minutes or 60) / 60
+            )
+            if requirements.budget_type == "total":
+                if total_cost > requirements.budget:
+                    continue
+            elif float(room.price_per_hour) > requirements.budget:
+                continue
 
         if not missing_preferred and location_ok:
             category = "Exact Match"

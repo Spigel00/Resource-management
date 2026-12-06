@@ -1,12 +1,12 @@
-# Corporate Resource Booking MVP
+# Workspace Resource Booking
 
-A local, chat-first corporate room booking platform built with React and TypeScript, FastAPI, SQLAlchemy, PostgreSQL, Ollama, and deterministic Python matching.
+A local, agent-led corporate room booking platform built with React, TypeScript, Vite, FastAPI, SQLAlchemy, SQLite, Ollama, LangChain, and deterministic Python ranking.
 
 ## Prerequisites
 
 - Python 3.10 or newer
 - Node.js 20 or newer
-- PostgreSQL 14 or newer
+- SQLite 3 (default local database)
 - Ollama
 
 ## Repository structure
@@ -18,45 +18,30 @@ backend/
   app/models/       SQLAlchemy models
   app/schemas/      Pydantic request and response models
   app/services/     Matching, availability, booking, and chat logic
-  app/seed/         Eight-room mock catalogue
+  app/seed/         30-room, 20-resource additive mock catalogue
   tests/            Pytest API tests
 frontend/
   src/              React chat, catalogue, and checkout UI
 ```
 
-## PostgreSQL setup
+## SQLite local setup
 
-Install PostgreSQL locally. The application does not use Docker or containers.
+PostgreSQL is optional for this local release. The application uses SQLite by default and does not require PostgreSQL installation or credentials.
 
-```bash
-sudo apt update
-sudo apt install postgresql postgresql-contrib
-sudo systemctl start postgresql
-sudo -u postgres createdb resource_booking
-sudo -u postgres psql -c "ALTER USER postgres PASSWORD 'postgres';"
-```
-
-Copy the environment template and confirm the database URL:
+Copy the environment template:
 
 ```bash
 cd backend
 cp .env.example .env
 ```
 
-The default PostgreSQL URL is:
+The default database URL in `backend/.env` is:
 
 ```text
-postgresql+psycopg://postgres:postgres@localhost:5432/resource_booking
+DATABASE_URL=sqlite:///./dev_resource_booking.db
 ```
 
-If PostgreSQL has not yet been installed on the machine, the backend can use its SQLite development database:
-
-```bash
-cd backend
-DATABASE_URL=sqlite:///./dev_resource_booking.db .venv/bin/uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-```
-
-SQLite is for local development and tests only. PostgreSQL is the production database target.
+The application can also use PostgreSQL by replacing `DATABASE_URL` with a PostgreSQL URL. PostgreSQL is not required for local SQLite setup.
 
 ## Backend setup
 
@@ -66,13 +51,14 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-FastAPI creates the tables and seeds eight rooms automatically at startup. Alembic configuration and the initial migration are also included:
+Alembic is the schema authority; normal startup does not create tables automatically. Run migrations, then synchronise additive demo inventory:
 
 ```bash
 alembic upgrade head
+python -m app.seed.seed_cli
 ```
 
 Backend documentation is available at `http://127.0.0.1:8000/docs`.
@@ -120,11 +106,19 @@ source .venv/bin/activate
 pytest -q
 ```
 
-Frontend production validation:
+Frontend validation:
 
 ```bash
 cd frontend
+npm run lint
 npm run build
+```
+
+Live Ollama trace:
+
+```bash
+cd backend
+python scripts/agent_trace.py --message "I need a room for 12 people tomorrow at 10 AM for two hours" --session-id release-check
 ```
 
 ## API summary
@@ -137,6 +131,80 @@ npm run build
 - `POST /api/bookings`
 - `GET /api/bookings/{booking_reference}`
 - `POST /api/bookings/{booking_reference}/demo-payment`
+
+## Telegram bot
+
+Telegram is implemented as a separate long-polling process and remains disabled until configured.
+
+1. Open Telegram and start `@BotFather`.
+2. Run `/newbot` and copy the generated bot token.
+3. In `backend/.env`, set:
+
+```text
+TELEGRAM_BOT_TOKEN=<generated-token>
+TELEGRAM_ENABLED=true
+FRONTEND_BASE_URL=http://127.0.0.1:5173
+```
+
+Start Ollama and FastAPI first, then run Telegram polling from a separate terminal:
+
+```bash
+cd backend
+source .venv/bin/activate
+python -m app.telegram_bot
+```
+
+Available bot commands:
+
+- `/start` begins or resets the booking conversation.
+- `/help` displays booking instructions.
+- `/cancel` clears the Telegram session and shared backend state.
+
+Telegram and website conversations use separate namespaced sessions. Telegram uses the existing agent, database tools, deterministic ranking, booking hold service, and checkout page. Do not run two Telegram polling processes with the same bot token.
+
+The bot uses namespaced Telegram sessions, the existing `/api/chat` endpoint, and `/api/bookings` shared booking service. Web and Telegram histories remain separate. Webhook delivery is the future production replacement for long polling and requires the bot token, public HTTPS URL, and Telegram webhook registration.
+
+## Agent trace
+
+Run a live Ollama trace through the existing API:
+
+```bash
+cd backend
+source .venv/bin/activate
+python scripts/agent_trace.py
+```
+
+Development chat responses include `agent_trace` showing model-selected tools, arguments, tool results, and final responses.
+
+Run deterministic scenario evaluation without Ollama:
+
+```bash
+cd backend
+python evaluation/runner.py
+```
+
+Run live Ollama scenario evaluation:
+
+```bash
+python evaluation/runner.py --live --api-base-url http://127.0.0.1:8000/api
+```
+
+The agent uses LangChain/Ollama structured extraction and model-generated `search_rooms`, `check_room_availability`, `get_room_details`, and `find_alternatives` tools. Python matching applies hard constraints and deterministic weighted ranking.
+
+Recent improvements:
+
+- One primary recommendation is ranked and presented first, with up to two useful alternatives.
+- Assistant prices are calculated from backend hourly rates and actual duration.
+- Assistant Markdown is rendered safely in the React interface.
+- Ambiguous times such as “around 11” remain unresolved until AM/PM is confirmed.
+- Clarification turns do not expose room search tools or invent room details.
+- Requirement changes invalidate stale recommendations and selections.
+- Website and Telegram booking both require explicit approval before a pending hold is created.
+- Telegram has deterministic primary/alternative summaries, validated contact collection, and a complete final confirmation step.
+
+The workflow state machine is: collecting requirements, needs clarification, searching resources, evaluating candidates, proposal ready, awaiting approval, collecting contact details, booking hold created, checkout ready, completed, and cancelled.
+
+The website supports conversational booking and independent catalogue booking. Both use the same availability, price, pending-hold, and checkout services. Telegram uses namespaced sessions and the same chat/booking APIs. Mock rooms, facilities, prices, and payment confirmations are demonstration data only; no real inventory or payment is connected.
 
 ## Known limitations
 

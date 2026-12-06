@@ -1,7 +1,7 @@
 import secrets
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, text
 from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models.booking import Booking
@@ -26,6 +26,9 @@ def active_conflict(db: Session, room_id: int, start_at: datetime, end_at: datet
 def create_pending_booking(db: Session, room_id: int, customer_name: str, customer_email: str,
                           customer_phone: str, purpose: str | None, attendees: int,
                           start_at: datetime, end_at: datetime) -> Booking:
+    if db.bind.dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(:room_id)"), {"room_id": room_id})
+
     room = db.query(Room).filter(Room.id == room_id, Room.is_active == True).first()
     if not room:
         raise ValueError("Room not found")

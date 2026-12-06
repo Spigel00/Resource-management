@@ -2,7 +2,6 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.database import engine, SessionLocal
-from app.core.database import Base
 from app.models import Room, Resource, Booking
 from app.seed.mock_data import seed_database
 from app.api.rooms import router as rooms_router
@@ -27,7 +26,6 @@ app.include_router(health_router)
 
 @app.on_event("startup")
 def startup():
-    Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
         seed_database(db)

@@ -13,6 +13,8 @@ async def health(db: Session = Depends(get_db)):
     postgres = "ok"
     try:
         db.execute(text("SELECT 1"))
+        dialect = db.bind.dialect.name if db.bind is not None else "unknown"
+        postgres = "ok" if dialect == "postgresql" else f"sqlite-fallback"
     except Exception:
         postgres = "error"
     ollama = "error"
@@ -22,4 +24,4 @@ async def health(db: Session = Depends(get_db)):
             ollama = "ok" if response.status_code == 200 else "error"
     except Exception:
         pass
-    return {"status": "ok" if postgres == "ok" else "degraded", "postgresql": postgres, "ollama": ollama}
+    return {"status": "ok" if postgres == "ok" and ollama == "ok" else "degraded", "postgresql": postgres, "ollama": ollama}

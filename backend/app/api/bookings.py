@@ -34,30 +34,55 @@ def booking_output(booking: Booking):
 def create_booking(payload: BookingCreate, db: Session = Depends(get_db)):
     if not payload.confirmed:
         raise HTTPException(400, "Explicit booking confirmation is required")
-    state = sessions.get(payload.session_id)
-    if not state or not state.get("requirements"):
-        raise HTTPException(400, "No booking requirements found for this session")
-    requirements = state["requirements"]
-    if requirements.date is None or requirements.start_time is None or requirements.duration_minutes is None:
-        raise HTTPException(400, "Missing booking date, start time, or duration")
-
     zone = ZoneInfo(settings.timezone)
-    start_naive = datetime.combine(requirements.date, requirements.start_time)
-    start = start_naive.replace(tzinfo=zone)
+
+    direct_fields_present = payload.booking_date is not None or payload.start_time is not None or payload.duration_minutes is not None
+    if direct_fields_present:
+        if payload.booking_date is None or payload.start_time is None or payload.duration_minutes is None:
+            raise HTTPException(400, "Direct bookings require date, start time, and duration")
+        purpose = payload.purpose
+        attendees = payload.attendees or 1
+        start_naive = datetime.combine(payload.booking_date, payload.start_time)
+        start = start_naive.replace(tzinfo=zone)
+    else:
+        state = sessions.get(payload.session_id)
+        if not state or not state.get("requirements"):
+            raise HTTPException(400, "No booking requirements found for this session")
+        requirements = state["requirements"]
+        selected_room_id = state.get("selected_room_id")
+        if selected_room_id is None:
+            raise HTTPException(400, "Select one of the recommended rooms before preparing a booking")
+        if payload.room_id != selected_room_id:
+            raise HTTPException(400, "The room does not match the room selected in this chat session")
+        if state.get("workflow_state") not in ("awaiting_user_approval", "collecting_contact_details"):
+            raise HTTPException(400, "The final booking summary has not reached the approval state")
+        if not payload.confirmed or not payload.approved_summary:
+            raise HTTPException(400, "Explicit approval of the final booking summary is required")
+        if requirements.date is None or requirements.start_time is None or requirements.duration_minutes is None:
+            raise HTTPException(400, "Missing booking date, start time, or duration")
+        start_naive = datetime.combine(requirements.date, requirements.start_time)
+        start = start_naive.replace(tzinfo=zone)
+        purpose = requirements.purpose
+        attendees = requirements.attendees or 1
+
     from datetime import timedelta
-    end = start + timedelta(minutes=requirements.duration_minutes)
+    duration = payload.duration_minutes if direct_fields_present else requirements.duration_minutes
+    end = start + timedelta(minutes=duration)
     if start.astimezone(timezone.utc) <= datetime.now(timezone.utc):
         raise HTTPException(400, "Cannot book a date or time in the past")
 
     try:
         booking = create_pending_booking(
             db, payload.room_id, payload.customer_name, payload.customer_email,
-            payload.customer_phone, requirements.purpose, requirements.attendees or 1,
+            payload.customer_phone, purpose, attendees,
             start, end,
         )
     except ValueError as exc:
         raise HTTPException(409 if "available" in str(exc) else 400, str(exc))
-    state["booking_action_status"] = "pending_payment"
+    if not direct_fields_present:
+        state["approval_confirmed"] = True
+        state["workflow_state"] = "checkout_ready"
+        state["booking_action_status"] = "pending_payment"
     return booking_output(booking)
 
 

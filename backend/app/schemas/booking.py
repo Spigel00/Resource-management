@@ -1,14 +1,20 @@
-from datetime import datetime
+from datetime import date as DateType, datetime, time as TimeType
 from pydantic import BaseModel, EmailStr, Field
 
 
 class BookingCreate(BaseModel):
-    session_id: str = Field(min_length=1, max_length=100)
+    session_id: str | None = Field(default=None, min_length=1, max_length=100)
     room_id: int
     customer_name: str = Field(min_length=2, max_length=150)
     customer_email: EmailStr
     customer_phone: str = Field(pattern=r"^[+]?[0-9 ()-]{7,30}$")
     confirmed: bool
+    approved_summary: bool = False
+    booking_date: DateType | None = None
+    start_time: TimeType | None = None
+    duration_minutes: int | None = Field(default=None, ge=30)
+    attendees: int | None = Field(default=None, ge=1)
+    purpose: str | None = Field(default=None, max_length=500)
 
 
 class BookingOut(BaseModel):
